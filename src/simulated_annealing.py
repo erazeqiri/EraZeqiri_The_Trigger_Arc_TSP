@@ -8,7 +8,6 @@ from validator import is_valid_route
 from cost_calculator import CostCalculator
 
 
-# Gjenerimi i rruges fillestare me heuristike
 def generate_initial_route(
     n, arcs, max_steps=100000, max_restarts=10
 ):
@@ -18,7 +17,6 @@ def generate_initial_route(
         adjacency[arc["from"]].add(arc["to"])
 
     for attempt in range(max_restarts):
-
         route = [0]
         visited = {0}
         steps = 0
@@ -43,7 +41,6 @@ def generate_initial_route(
 
             random.shuffle(neighbors)
 
-            # Perparesi nyjeve me me pak fqinje te pavizituar
             neighbors.sort(
                 key=lambda node: len(
                     adjacency[node] - visited - {node}
@@ -51,7 +48,6 @@ def generate_initial_route(
             )
 
             for node in neighbors:
-
                 route.append(node)
                 visited.add(node)
 
@@ -72,14 +68,16 @@ def generate_initial_route(
     return None
 
 
-# Gjenerimi i nje zgjidhjeje fqinje te vlefshme
-def generate_neighbor(route, arcs=None, max_attempts=100):
+def generate_neighbor(
+    route,
+    arcs=None,
+    max_attempts=100,
+    existing_arcs=None
+):
     if len(route) < 4:
         return route.copy()
 
-    existing_arcs = None
-
-    if arcs is not None:
+    if existing_arcs is None and arcs is not None:
         existing_arcs = {
             (arc["from"], arc["to"])
             for arc in arcs
@@ -112,7 +110,6 @@ def generate_neighbor(route, arcs=None, max_attempts=100):
             neighbor.insert(j, node)
 
         else:
-            # Zhvendos nje segment me te pakten 2 nyje
             internal = neighbor[1:-1]
 
             if len(internal) < 3:
@@ -148,39 +145,58 @@ def generate_neighbor(route, arcs=None, max_attempts=100):
                 + [route[-1]]
             )
 
-        # Mos prano rrugen e pandryshuar
         if neighbor == route:
             continue
 
-        # Kontrollo nese te gjitha harqet ekzistojne
         if existing_arcs is None or all(
             (neighbor[k], neighbor[k + 1]) in existing_arcs
             for k in range(len(neighbor) - 1)
         ):
             return neighbor
 
-    # Nese nuk gjendet fqinj i vlefshem
     return route.copy()
 
 
-# Algoritmi Simulated Annealing
 def simulated_annealing(
     n,
     arcs,
     relations,
     initial_temperature=100.0,
     cooling_rate=0.995,
-    max_iterations=5000
+    max_iterations=5000,
+    initial_route=None
 ):
-    current_route = generate_initial_route(n, arcs)
+    if initial_temperature <= 0:
+        raise ValueError("Temperature must be positive")
+
+    if not 0 < cooling_rate < 1:
+        raise ValueError("Invalid cooling rate")
+
+    # Warm Start
+    if initial_route is not None:
+        current_route = initial_route.copy()
+
+        if not is_valid_route(current_route, n, arcs):
+            raise ValueError("Invalid initial route")
+
+    else:
+        current_route = generate_initial_route(n, arcs)
 
     if current_route is None:
         return None, float("inf")
 
-    # Krijimi i CostCalculator vetem nje here
     calculator = CostCalculator(arcs, relations)
 
+    # Bashkesia e harqeve krijohet vetem nje here
+    existing_arcs = {
+        (arc["from"], arc["to"])
+        for arc in arcs
+    }
+
     current_cost = calculator.calculate(current_route)
+
+    if current_cost is None:
+        raise ValueError("Cannot calculate initial cost")
 
     best_route = current_route.copy()
     best_cost = current_cost
@@ -189,43 +205,40 @@ def simulated_annealing(
 
     for iteration in range(max_iterations):
 
-        # Gjenerimi i nje fqinji te vlefshem
-        neighbor = generate_neighbor(current_route, arcs)
+        neighbor = generate_neighbor(
+            current_route,
+            existing_arcs=existing_arcs
+        )
 
-        # Mos e llogarit perseri koston nese rruga nuk ndryshon
-        if neighbor == current_route:
-            temperature *= cooling_rate
-
-            if temperature < 0.001:
-                break
-
-            continue
-
-        if is_valid_route(neighbor, n, arcs):
+        if neighbor != current_route:
 
             neighbor_cost = calculator.calculate(neighbor)
 
-            delta = neighbor_cost - current_cost
+            if neighbor_cost is not None:
 
-            if delta <= 0 or random.random() < math.exp(
-                -delta / temperature
-            ):
-                current_route = neighbor
-                current_cost = neighbor_cost
+                delta = neighbor_cost - current_cost
 
-                if current_cost < best_cost:
-                    best_route = current_route.copy()
-                    best_cost = current_cost
+                if delta <= 0 or random.random() < math.exp(
+                    -delta / temperature
+                ):
+                    current_route = neighbor
+                    current_cost = neighbor_cost
+
+                    if current_cost < best_cost:
+                        best_route = current_route.copy()
+                        best_cost = current_cost
 
         temperature *= cooling_rate
 
         if temperature < 0.001:
             break
 
+    if not is_valid_route(best_route, n, arcs):
+        raise RuntimeError("Invalid final route")
+
     return best_route, best_cost
 
 
-# Ekzekutimi i algoritmit
 if __name__ == "__main__":
     project_root = Path(__file__).resolve().parent.parent
     file_path = project_root / "data" / "example.txt"

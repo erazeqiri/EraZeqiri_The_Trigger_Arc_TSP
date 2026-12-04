@@ -1,3 +1,4 @@
+
 from pathlib import Path
 from parser import read_instance
 
@@ -22,29 +23,35 @@ class CostCalculator:
 
         for relation in relations:
             trigger_id = relation["trigger_id"]
+            target_id = relation["target_id"]
+            new_cost = relation["new_cost"]
 
-            if trigger_id not in self.trigger_lookup:
-                self.trigger_lookup[trigger_id] = []
-
-            self.trigger_lookup[trigger_id].append(
-                (relation["target_id"], relation["new_cost"])
-            )
+            self.trigger_lookup.setdefault(
+                trigger_id, {}
+            )[target_id] = new_cost
 
     def calculate(self, route):
-        total_cost = 0
-        active_costs = {}
+        route_arcs = []
 
+        # Identifikimi i harqeve te rruges
         for i in range(len(route) - 1):
-            from_node = route[i]
-            to_node = route[i + 1]
-
             current_arc = self.arc_lookup.get(
-                (from_node, to_node)
+                (route[i], route[i + 1])
             )
 
             if current_arc is None:
                 return None
 
+            route_arcs.append(current_arc)
+
+        route_arc_ids = {
+            arc["id"] for arc in route_arcs
+        }
+
+        total_cost = 0
+        active_costs = {}
+
+        for current_arc in route_arcs:
             arc_id = current_arc["id"]
 
             cost = active_costs.get(
@@ -53,10 +60,23 @@ class CostCalculator:
 
             total_cost += cost
 
-            for target_id, new_cost in self.trigger_lookup.get(
-                arc_id, []
-            ):
-                active_costs[target_id] = new_cost
+            updates = self.trigger_lookup.get(arc_id)
+
+            if not updates:
+                continue
+
+            # Perpunimi vetem i relacioneve relevante
+            if len(updates) <= len(route_arc_ids):
+
+                for target_id, new_cost in updates.items():
+                    if target_id in route_arc_ids:
+                        active_costs[target_id] = new_cost
+
+            else:
+
+                for target_id in route_arc_ids:
+                    if target_id in updates:
+                        active_costs[target_id] = updates[target_id]
 
         return total_cost
 
